@@ -156,13 +156,16 @@ class MemoryStore:
         return headers
 
     def _supabase_headers(self) -> dict[str, str]:
-        key = self.settings.supabase_service_role_key
-        return {
+        key = self.settings.supabase_service_role_key.strip()
+        headers = {
             "apikey": key,
-            "Authorization": f"Bearer {key}",
             "Content-Type": "application/json",
             "Prefer": "return=representation",
         }
+        # Chaves novas (sb_secret_...) autenticam via `apikey`; chaves legadas (JWT eyJ...) usam Bearer
+        if not key.startswith("sb_secret_"):
+            headers["Authorization"] = f"Bearer {key}"
+        return headers
 
     def backend_status(self) -> dict[str, Any]:
         return {
