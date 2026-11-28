@@ -766,6 +766,13 @@ class MemoryStore:
                     headers=headers,
                 )
 
+            if r_mem.status_code in (401, 403) or r_rout.status_code in (401, 403):
+                return {
+                    "ok": False,
+                    "synced": False,
+                    "error": "Chave Supabase sem permissão (HTTP 401/403). Use a Secret key (sb_secret_...) ou service_role no .env.",
+                }
+
             with self._connect() as conn:
                 if r_mem.is_success:
                     for item in r_mem.json():
