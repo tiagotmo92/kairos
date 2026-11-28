@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: kairos-ai
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: KAIROS_CLOUD_MODE
+        value: "true"
+      - key: KAIROS_USER_NAME
+        value: Tiago
+      - key: KAIROS_CITY
+        value: Sao Paulo
+      - key: KAIROS_TIMEZONE
+        value: America/Sao_Paulo
+      - key: GEMINI_MODEL
+        value: gemini-flash-lite-latest
+      - key: SUPABASE_URL
+        value: https://skdfdpvaigfsjyfukopb.supabase.co
+      - key: AI_MEMORY_WORKER_URL
+        value: https://ai-memory-mcp.tiago-ai.workers.dev
+      # Preencha com valores secretos no painel do provedor (nunca commite no Git!):
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: AI_MEMORY_WORKER_TOKEN
+        sync: false
+      - key: KAIROS_ACCESS_PASSWORD
+        sync: false
+      - key: KAIROS_SESSION_SECRET
+        generateValue: true

@@ -1,0 +1,10 @@
+.venv/
+venv/
+.env
+.git/
+data/
+tests/
+__pycache__/
+*.pyc
+.pytest_cache/
+iniciar_kairos.bat

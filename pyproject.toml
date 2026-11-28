@@ -1,0 +1,9 @@
+[project]
+name = "kairos"
+version = "0.1.0"
+description = "K.A.I.R.O.S. — Assistente Autonomo Pessoal"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

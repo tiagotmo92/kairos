@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>K.A.I.R.O.S. — Assistente Autônomo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=6" />
+</head>
+<body>
+  <div class="bg-grid"></div>
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- Overlay de Login Seguro (exibido quando KAIROS_ACCESS_PASSWORD estiver ativa) -->
+  <div id="login-overlay" class="login-overlay hidden">
+    <div class="login-card card">
+      <div class="login-ring">🔒</div>
+      <h2>K.A.I.R.O.S.</h2>
+      <p class="muted small">Acesso remoto protegido — informe sua senha de acesso</p>
+      <form id="login-form" class="mini-form" style="margin-top:14px;">
+        <input id="login-password" type="password" placeholder="Senha de acesso do K.A.I.R.O.S." autocomplete="current-password" required />
+        <p id="login-error" class="login-error small"></p>
+        <button type="submit" class="primary-btn full" id="btn-login-submit">Desbloquear Núcleo</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Barra Superior de Telemetria -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot" id="ws-dot"></div>
+      <div>
+        <h1>K.A.I.R.O.S.</h1>
+        <span class="subtitle">Núcleo Autônomo Pessoal</span>
+      </div>
+    </div>
+
+    <div class="status-pills">
+      <span class="pill" id="pill-llm">IA: carregando...</span>
+      <span class="pill" id="pill-memory">Memória: ...</span>
+      <span class="pill" id="pill-drive">Drive: ...</span>
+      <button class="pill pill-btn active" id="btn-toggle-voice" title="Ativar ou silenciar resposta falada">
+        🔊 Voz: ON
+      </button>
+      <button class="pill pill-btn active" id="btn-stt-mode" title="Alternar entre gravação direta enviada à IA e reconhecimento nativo do navegador">
+        🎧 Mic: Áudio IA
+      </button>
+      <button class="pill pill-btn" id="btn-wakeword" title="Ouvir continuamente pela palavra 'Kairós'">
+        🎙️ Modo "Kairós": OFF
+      </button>
+      <button class="pill pill-btn" id="btn-sync" title="Sincronizar memórias, conversas, lembretes e rotinas com o Supabase">
+        🔄 Sync
+      </button>
+      <button class="pill pill-btn hidden" id="btn-logout" title="Encerrar sessão protegida">
+        🚪 Sair
+      </button>
+    </div>
+  </header>
+
+  <!-- Layout Principal HUD -->
+  <main class="hud-grid">
+    <!-- Coluna Esquerda: Orbe + PC + Segurança -->
+    <aside class="panel left-panel">
+      <section class="card core-card">
+        <div class="orb-wrapper" id="orb-trigger" title="Clique para falar com o K.A.I.R.O.S.">
+          <div class="orb-ring ring-outer"></div>
+          <div class="orb-ring ring-inner"></div>
+          <div class="orb-core" id="orb-core">
+            <span class="orb-label" id="orb-state">PRONTO</span>
+          </div>
+        </div>
+        <p class="orb-hint" id="orb-hint">Clique no núcleo ou use o microfone para falar</p>
+        <div class="mic-meter" id="mic-meter" title="Nível do microfone em tempo real">
+          <div class="mic-meter-fill" id="mic-meter-fill"></div>
+        </div>
+        <p class="orb-live mono small" id="orb-live"></p>
+
+        <div class="mic-picker">
+          <select id="mic-select" title="Escolha qual microfone usar">
+            <option value="">Microfone padrão do sistema</option>
+          </select>
+          <button type="button" class="mini-btn" id="btn-test-mic" title="Testar nível de áudio do microfone selecionado">Testar</button>
+        </div>
+
+        <div class="quick-actions">
+          <button class="chip" data-prompt="Qual é o status do meu PC agora?">💻 Status PC</button>
+          <button class="chip" data-prompt="Como está o clima agora?">🌦️ Clima</button>
+          <button class="chip" data-prompt="Mostra minhas últimas lições salvas na biblioteca">📚 Lições</button>
+          <button class="chip" id="btn-quick-briefing">⚡ Briefing</button>
+        </div>
+      </section>
+
+      <section class="card pc-card">
+        <div class="card-header">
+          <h2>Telemetria do PC</h2>
+          <span class="mono small" id="pc-host">Windows</span>
+        </div>
+        <div class="metric">
+          <div class="metric-row"><span>CPU</span><span class="mono" id="m-cpu">--%</span></div>
+          <div class="bar"><div class="bar-fill" id="bar-cpu"></div></div>
+        </div>
+        <div class="metric">
+          <div class="metric-row"><span>Memória RAM</span><span class="mono" id="m-ram">--%</span></div>
+          <div class="bar"><div class="bar-fill" id="bar-ram"></div></div>
+        </div>
+        <div class="metric">
+          <div class="metric-row"><span>Disco C:</span><span class="mono" id="m-disk">--%</span></div>
+          <div class="bar"><div class="bar-fill" id="bar-disk"></div></div>
+        </div>
+        <div class="pc-footer mono small">
+          <span id="m-battery">Bateria: --</span>
+          <span id="m-uptime">Uptime: --</span>
+        </div>
+      </section>
+
+      <section class="card safety-card" id="safety-card">
+        <div class="card-header">
+          <h2>Aprovações de Segurança</h2>
+          <span class="badge warn" id="safety-count">0</span>
+        </div>
+        <div id="safety-list" class="stack-list">
+          <p class="muted small">Nenhuma ação aguardando confirmação.</p>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Coluna Central: Chat & Interação por Voz -->
+    <section class="panel chat-panel card">
+      <div class="card-header">
+        <h2>Canal de Comando &amp; Conversa</h2>
+        <span class="mono small muted" id="chat-meta">Pronto para conversar</span>
+      </div>
+
+      <div id="chat-messages" class="chat-messages"></div>
+
+      <form id="chat-form" class="chat-input-bar">
+        <button type="button" id="btn-mic" class="icon-btn" title="Falar agora (pt-BR)">🎙️</button>
+        <input
+          id="chat-input"
+          type="text"
+          autocomplete="off"
+          placeholder="Converse com o K.A.I.R.O.S. (ex: 'Salva lição sobre Supabase', 'Me lembra em 20 min...')"
+        />
+        <button type="submit" class="primary-btn" id="btn-send">Enviar</button>
+      </form>
+    </section>
+
+    <!-- Coluna Direita: Hub de Conhecimento, Rotinas & Log -->
+    <aside class="panel right-panel card">
+      <div class="tabs">
+        <button class="tab active" data-tab="tab-memory">📚 Biblioteca</button>
+        <button class="tab" data-tab="tab-autonomy">⏱️ Autonomia</button>
+        <button class="tab" data-tab="tab-logs">📡 Log</button>
+      </div>
+
+      <!-- TAB 1: Biblioteca ai-memory -->
+      <div id="tab-memory" class="tab-content active">
+        <div class="search-row">
+          <input id="mem-search" type="text" placeholder="Buscar lições, skills, notas..." />
+          <select id="mem-filter">
+            <option value="">Todos</option>
+            <option value="lesson">Lições</option>
+            <option value="skill">Skills</option>
+            <option value="note">Notas</option>
+          </select>
+        </div>
+
+        <details class="new-box">
+          <summary>+ Registrar nova lição / nota</summary>
+          <form id="mem-form" class="mini-form">
+            <input id="mem-title" type="text" placeholder="Título curto da lição ou projeto" required />
+            <div class="two-col">
+              <select id="mem-type">
+                <option value="lesson">Lição (lesson)</option>
+                <option value="skill">Skill (skill)</option>
+                <option value="note">Nota (note)</option>
+              </select>
+              <input id="mem-tags" type="text" placeholder="tags: supabase, infra" />
+            </div>
+            <textarea id="mem-content" rows="3" placeholder="O que você aprendeu ou quer lembrar depois?" required></textarea>
+            <button type="submit" class="primary-btn full">Salvar no ai-memory</button>
+          </form>
+        </details>
+
+        <div id="memory-list" class="scroll-list"></div>
+      </div>
+
+      <!-- TAB 2: Rotinas & Lembretes -->
+      <div id="tab-autonomy" class="tab-content">
+        <h3 class="section-title">Rotinas Proativas</h3>
+        <div id="routines-list" class="stack-list"></div>
+
+        <h3 class="section-title" style="margin-top: 14px;">Novo Lembrete</h3>
+        <form id="rem-form" class="mini-form">
+          <input id="rem-title" type="text" placeholder="Ex: Revisar PR do Worker" required />
+          <div class="two-col">
+            <input id="rem-mins" type="number" min="1" value="15" placeholder="Minutos" />
+            <select id="rem-rec">
+              <option value="once">Uma vez</option>
+              <option value="daily">Diário</option>
+              <option value="weekdays">Dias úteis</option>
+              <option value="weekly">Semanal</option>
+            </select>
+          </div>
+          <button type="submit" class="primary-btn full">Criar Lembrete</button>
+        </form>
+
+        <h3 class="section-title" style="margin-top: 14px;">Lembretes Pendentes</h3>
+        <div id="reminders-list" class="scroll-list small-scroll"></div>
+      </div>
+
+      <!-- TAB 3: Log Autônomo & Módulos -->
+      <div id="tab-logs" class="tab-content">
+        <div class="module-banner">
+          <strong>Módulos Ativos:</strong> Memória · Assistente · Windows PC<br />
+          <span class="muted small">Slot reservado: 🏠 Automação Residencial (Fase Final — Home Assistant / MQTT)</span>
+        </div>
+        <div id="activity-list" class="scroll-list"></div>
+      </div>
+    </aside>
+  </main>
+
+  <audio id="kairos-audio" hidden></audio>
+  <script src="/static/app.js?v=7"></script>
+</body>
+</html>
