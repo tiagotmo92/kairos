@@ -40,12 +40,10 @@ class Settings(BaseSettings):
     ollama_base_url: str = Field(default="http://127.0.0.1:11434")
     ollama_model: str = Field(default="qwen2.5:7b")
 
-    # Memória central — Cloudflare Worker (ai-memory com embeddings 1024d)
+    # Memória central — Cloudflare Worker (ai-memory-mcp com embeddings 1024d)
     ai_memory_worker_url: str = Field(default="")
     ai_memory_worker_token: str = Field(default="")
-    ai_memory_search_path: str = Field(default="/search")
-    ai_memory_save_path: str = Field(default="/memories")
-    ai_memory_list_path: str = Field(default="/memories")
+    ai_memory_mcp_path: str = Field(default="/mcp")
 
     # Supabase direto (projeto ai-memory)
     supabase_url: str = Field(default="https://skdfdpvaigfsjyfukopb.supabase.co")

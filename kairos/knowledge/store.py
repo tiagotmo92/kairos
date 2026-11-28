@@ -149,11 +149,58 @@ class MemoryStore:
     # HTTP Helpers (Cloudflare Worker & Supabase PostgREST)
     # ------------------------------------------------------------------
     def _worker_headers(self) -> dict[str, str]:
-        headers = {"Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
         if self.settings.ai_memory_worker_token:
-            headers["Authorization"] = f"Bearer {self.settings.ai_memory_worker_token}"
-            headers["X-API-Key"] = self.settings.ai_memory_worker_token
+            headers["Authorization"] = f"Bearer {self.settings.ai_memory_worker_token.strip()}"
         return headers
+
+    async def _call_worker_mcp(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        url = f"{self.settings.ai_memory_worker_url.rstrip('/')}{self.settings.ai_memory_mcp_path}"
+        body = {
+            "jsonrpc": "2.0",
+            "id": str(uuid4())[:8],
+            "method": "tools/call",
+            "params": {"name": tool_name, "arguments": arguments},
+        }
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(url, json=body, headers=self._worker_headers())
+            resp.raise_for_status()
+            data = resp.json()
+            if "error" in data:
+                raise RuntimeError(str(data["error"]))
+            return data.get("result") or {}
+
+    @staticmethod
+    def parse_mcp_memories_markdown(markdown_text: str) -> list[dict[str, Any]]:
+        """Converte a resposta Markdown do ai-memory-mcp em objetos estruturados."""
+        if not markdown_text or "nenhuma memória" in markdown_text.lower():
+            return []
+        pattern = re.compile(
+            r"###\s+\[(skill|lesson|note)\]\s+(.+?)\s+\(`([^`]+)`\)\s*\n"
+            r"(?:Tags:\s*(.*?)\s*\|\s*Atualizado:\s*([^\n]+)\n)?\s*"
+            r"([\s\S]*?)(?=\n###\s+\[(?:skill|lesson|note)\]|$)",
+            re.IGNORECASE,
+        )
+        items: list[dict[str, Any]] = []
+        for match in pattern.finditer(markdown_text):
+            m_type, title, slug, raw_tags, updated_at, content = match.groups()
+            tags = [t.strip() for t in (raw_tags or "").split(",") if t.strip() and t.strip() != "-"]
+            items.append(
+                {
+                    "id": slug,
+                    "type": m_type.lower(),
+                    "slug": slug.strip(),
+                    "title": title.strip(),
+                    "content": content.strip(),
+                    "tags": tags,
+                    "source_ai": "ai-memory-mcp",
+                    "drive_file_id": None,
+                    "synced_remote": True,
+                    "origin": "cloudflare_worker",
+                    "updated_at": (updated_at or "").strip() or None,
+                }
+            )
+        return items
 
     def _supabase_headers(self) -> dict[str, str]:
         key = self.settings.supabase_service_role_key.strip()
@@ -214,22 +261,23 @@ class MemoryStore:
             "drive_file_id": drive_file_id,
         }
 
-        # 1) Try Cloudflare Worker first (keeps 1024d embeddings unified!)
+        # 1) Try Cloudflare Worker ai-memory-mcp (generates real 1024d Workers AI embeddings!)
         if self.settings.has_worker:
-            url = f"{self.settings.ai_memory_worker_url.rstrip('/')}{self.settings.ai_memory_save_path}"
             try:
-                async with httpx.AsyncClient(timeout=12.0) as client:
-                    resp = await client.post(url, json=payload, headers=self._worker_headers())
-                    if resp.is_success:
-                        synced_remote = 1
-                        sync_target = "cloudflare_worker"
-                        data = resp.json()
-                        if isinstance(data, dict) and data.get("id"):
-                            mem_id = str(data["id"])
-                        elif isinstance(data, dict) and isinstance(data.get("memory"), dict) and data["memory"].get("id"):
-                            mem_id = str(data["memory"]["id"])
-                    else:
-                        remote_warning = f"Worker respondeu HTTP {resp.status_code}"
+                mcp_args = {
+                    "type": mem_type,
+                    "slug": final_slug,
+                    "title": payload["title"],
+                    "content": payload["content"],
+                    "tags": clean_tags,
+                    "source_ai": source_ai,
+                }
+                result = await self._call_worker_mcp("save_memory", mcp_args)
+                if not result.get("isError"):
+                    synced_remote = 1
+                    sync_target = "cloudflare_worker"
+                else:
+                    remote_warning = f"Worker retornou erro: {result}"
             except Exception as exc:
                 remote_warning = f"Worker indisponível ({exc})"
 
@@ -331,29 +379,20 @@ class MemoryStore:
     ) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
 
-        # 1) Cloudflare Worker semantic + hybrid search
+        # 1) Cloudflare Worker ai-memory-mcp semantic 1024d + hybrid search
         if self.settings.has_worker:
-            url = f"{self.settings.ai_memory_worker_url.rstrip('/')}{self.settings.ai_memory_search_path}"
-            body = {
-                "query": query,
-                "q": query,
-                "type": mem_type,
-                "tag": tag,
-                "limit": limit,
-            }
             try:
-                async with httpx.AsyncClient(timeout=10.0) as client:
-                    resp = await client.post(url, json=body, headers=self._worker_headers())
-                    if resp.status_code == 405:
-                        params = {k: v for k, v in {"q": query, "type": mem_type, "tag": tag, "limit": limit}.items() if v}
-                        resp = await client.get(url, params=params, headers=self._worker_headers())
-                    if resp.is_success:
-                        data = resp.json()
-                        raw_items = data if isinstance(data, list) else data.get("results") or data.get("memories") or data.get("data") or []
-                        for item in raw_items[:limit]:
-                            results.append(self._normalize_memory(item, source="cloudflare_worker"))
-                        if results:
-                            return results
+                args: dict[str, Any] = {"query": query or "", "limit": limit}
+                if mem_type:
+                    args["type"] = mem_type
+                if tag:
+                    args["tag"] = tag
+                result = await self._call_worker_mcp("search_memories", args)
+                blocks = result.get("content") or []
+                text_out = "\n".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
+                parsed = self.parse_mcp_memories_markdown(text_out)
+                if parsed:
+                    return parsed[:limit]
             except Exception:
                 pass
 

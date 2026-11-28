@@ -220,3 +220,20 @@ def test_tts_cleaner_strips_all_emojis() -> None:
     assert "K.A.I.R.O.S." in cleaned
 
 
+def test_parse_mcp_memories_markdown() -> None:
+    from kairos.knowledge.store import MemoryStore
+
+    sample = (
+        "### [note] Servidor Central de Memória das IAs (`bem-vindo-ai-memory`)\n"
+        "Tags: setup, cloudflare, supabase | Atualizado: 2026-11-27T21:22:24+00:00\n\n"
+        "Memória central hospedada na Cloudflare Workers."
+    )
+    items = MemoryStore.parse_mcp_memories_markdown(sample)
+    assert len(items) == 1
+    assert items[0]["slug"] == "bem-vindo-ai-memory"
+    assert items[0]["type"] == "note"
+    assert items[0]["tags"] == ["setup", "cloudflare", "supabase"]
+    assert items[0]["origin"] == "cloudflare_worker"
+
+
+
